@@ -1,3 +1,4 @@
+
 import asyncio
 import os
 import sys
@@ -10,7 +11,7 @@ from telethon.tl.functions.updates import GetStateRequest
 
 
 # =========================
-# LOG SİSTEMİ
+# LOG SISTEMI
 # =========================
 
 logging.basicConfig(
@@ -41,13 +42,8 @@ API_HASH = require_env("API_HASH")
 SESSION_STRING = require_env("SESSION_STRING")
 BOT_TOKEN = require_env("BOT_TOKEN")
 
-EXTRA_SOURCE = int(
-    require_env("EXTRA_SOURCE_CHAT_ID")
-)
-
-TARGET_CHAT = int(
-    require_env("TARGET_CHAT_ID")
-)
+EXTRA_SOURCE = int(require_env("EXTRA_SOURCE_CHAT_ID"))
+TARGET_CHAT = int(require_env("TARGET_CHAT_ID"))
 
 
 # =========================
@@ -68,7 +64,7 @@ userbot = TelegramClient(
 
 
 # =========================
-# MESAJ GÖNDƏRƏN BOT
+# GONDEREN BOT
 # =========================
 
 bot = TelegramClient(
@@ -88,7 +84,7 @@ system_ready = False
 
 
 # =========================
-# MƏTN MƏLUMATLARINI OXU
+# MELUMATLARI OXU
 # =========================
 
 def extract(pattern, text):
@@ -116,43 +112,18 @@ def format_message(text):
         text
     )
 
-    colors = {
-        "SARI": ("🟡", "Sarı"),
-        "MOR": ("🟣", "Mor"),
-        "MAVI": ("🔵", "Mavi"),
-        "MAVİ": ("🔵", "Mavi"),
-        "YAŞIL": ("🟢", "Yaşıl"),
-        "YEŞİL": ("🟢", "Yaşıl"),
-        "QIRMIZI": ("🔴", "Qırmızı"),
-        "KIRMIZI": ("🔴", "Qırmızı"),
-    }
-
-    color_name = None
-    color_emoji = None
-
-    for name, values in colors.items():
-
-        if re.search(
-            r"\b" + name + r"\b",
-            text,
-            re.IGNORECASE
-        ):
-
-            color_emoji, color_name = values
-            break
-
     box = extract(
-        r"(?:BOX|ÇANTA|CANTA)\s*:\s*(\d+\s*/\s*\d+)",
+        r"(?:BOX|SANDIQ|ÇANTA|CANTA)\s*:\s*(\d+\s*/\s*\d+)",
         text
     )
 
     ratio = extract(
-        r"(?:RATIO|Qazanma əmsalı)\s*:\s*([\d.,]+)",
+        r"(?:RATIO|Qazanma əmsalı)\s*:\s*([\d.,]+)\s*x?",
         text
     )
 
     viewers = extract(
-        r"(?:İZLEYİCİ|İZLƏYİCİ)(?: sayı)?\s*:\s*([\d.,]+)",
+        r"(?:İZLEYİCİ|İZLƏYİCİ)(?:\s*(?:sayı|sayı­sı))?\s*:\s*([\d.,]+)",
         text
     )
 
@@ -163,35 +134,43 @@ def format_message(text):
 
     if not all([
         username,
-        color_name,
         box,
         ratio,
         viewers,
         chance
     ]):
 
-        log.info("Uyğun olmayan mesaj.")
+        log.info("Uyğun olmayan mesaj. Göndərilmədi.")
         return None
 
     box = re.sub(r"\s+", "", box)
 
-    return (
-        f"🎁 TİKTOK CANLI YAYIM MÜKAFATI\n\n"
+    ratio = ratio.replace(",", ".")
+    chance = chance.replace(",", ".")
+
+    message = (
+        "🎁 TİKTOK CANLI YAYIM MÜKAFATI\n\n"
+
         f"👤 İstifadəçi: @{username}\n"
-        f"{color_emoji} {color_name} çanta: {box}\n"
+        f"📦 Sandıq: {box}\n"
         f"📊 Qazanma əmsalı: {ratio}x\n"
         f"👁 İzləyici sayı: {viewers}\n"
         f"🎯 Qazanma ehtimalı: %{chance}\n\n"
-        f"━━━━━━━━━━━━━━━━━━\n\n"
-        f"📢 Mükafatdan yararlanmaq üçün "
-        f"canlı yayıma keçid edin.\n\n"
-        f"🤖 Bot: @TikTokSandiqAzBot\n"
-        f"🇦🇿 TİKTOK SANDIQ AZ"
+
+        "━━━━━━━━━━━━━━━━━━\n\n"
+
+        "📢 Mükafatdan yararlanmaq üçün\n"
+        "canlı yayıma keçid edin.\n\n"
+
+        "🤖 Bot: @TikTokSandiqAzBot\n"
+        "🇦🇿 TİKTOK SANDIQ AZ"
     )
+
+    return message
 
 
 # =========================
-# CANLI YAYIM LİNKİ
+# CANLI YAYIM LINKI
 # =========================
 
 def get_live_url(message):
@@ -205,28 +184,23 @@ def get_live_url(message):
 
             name = (button.text or "").lower()
 
-            url = getattr(
-                button,
-                "url",
-                None
-            )
+            url = getattr(button, "url", None)
 
             if (
                 "yayına git" in name
                 or "yayina git" in name
+                or "canlı yayıma keç" in name
+                or "canli yayima kec" in name
             ):
 
-                if url and url.startswith(
-                    ("https://", "http://")
-                ):
-
+                if url and url.startswith("https://"):
                     return url
 
     return None
 
 
 # =========================
-# YENİ MESAJLARI YÖNLƏNDİR
+# YENI MESAJLARI IZLE
 # =========================
 
 @userbot.on(
@@ -256,23 +230,25 @@ async def on_source_message(event):
 
             return
 
+        # Mesajı formatla
         new_message = format_message(text)
 
         if not new_message:
             return
 
-        live_url = get_live_url(
-            event.message
-        )
+        # Canlı yayım linkini götür
+        live_url = get_live_url(event.message)
 
         if not live_url:
 
             log.warning(
-                "Yayına Git linki tapılmadı."
+                "Canlı yayım linki tapılmadı. "
+                "Mesaj göndərilmədi."
             )
 
             return
 
+        # Hədəf qrupa göndər
         await bot.send_message(
             TARGET_CHAT,
             new_message,
@@ -325,10 +301,7 @@ async def handle_http(reader, writer):
 
         else:
 
-            status = (
-                b"503 Service Unavailable"
-            )
-
+            status = b"503 Service Unavailable"
             body = b"Bot offline"
 
         writer.write(
@@ -357,9 +330,7 @@ async def handle_http(reader, writer):
 
 async def start_health_server():
 
-    port = int(
-        os.getenv("PORT", "10000")
-    )
+    port = int(os.getenv("PORT", "10000"))
 
     server = await asyncio.start_server(
         handle_http,
@@ -376,7 +347,7 @@ async def start_health_server():
 
 
 # =========================
-# TELEGRAM BAĞLANTI YOXLAMASI
+# BAGLANTI YOXLAMASI
 # =========================
 
 async def monitor_connections():
@@ -394,7 +365,7 @@ async def monitor_connections():
         if not bot.is_connected():
 
             raise ConnectionError(
-                "Bot bağlantısı kəsildi."
+                "Göndərən bot bağlantısı kəsildi."
             )
 
         await asyncio.wait_for(
@@ -413,7 +384,7 @@ async def monitor_connections():
 
 
 # =========================
-# TELEGRAM PROSESLƏRİNƏ NƏZARƏT
+# DISCONNECT MONITOR
 # =========================
 
 async def watch_disconnect(client, name):
@@ -463,7 +434,7 @@ async def run_system():
 
 
 # =========================
-# BAĞLANTILARI TƏMİZLƏ
+# BAGLANTILARI TEMIZLE
 # =========================
 
 async def disconnect_all():
@@ -476,7 +447,7 @@ async def disconnect_all():
 
 
 # =========================
-# ƏSAS SİSTEM
+# ESAS SISTEM
 # =========================
 
 async def main():
@@ -495,7 +466,7 @@ async def main():
                 "Telegram bağlantıları qurulur..."
             )
 
-            # Göndərən botu başladır
+            # Gonderen bot
             await bot.start(
                 bot_token=BOT_TOKEN
             )
@@ -507,14 +478,13 @@ async def main():
                 bot_me.username
             )
 
-            # Userbotu sessiya ilə başladır
+            # Userbot
             await userbot.connect()
 
             if not await userbot.is_user_authorized():
 
                 log.error(
-                    "SESSION_STRING etibarsızdır. "
-                    "Yeni sessiya yaradılmalıdır."
+                    "SESSION_STRING etibarsızdır."
                 )
 
                 await disconnect_all()
@@ -530,14 +500,14 @@ async def main():
                 me.first_name
             )
 
-            # Mənbə qrupu tanıt
+            # Mənbə qrup
             await userbot.get_dialogs()
 
             await userbot.get_entity(
                 EXTRA_SOURCE
             )
 
-            # Hədəf qrupu tanıt
+            # Hədəf qrup
             try:
 
                 await bot.get_entity(
@@ -565,7 +535,7 @@ async def main():
             system_ready = True
 
             log.info(
-                "Sistem aktivdir. "
+                "SİSTEM AKTİVDİR. "
                 "Mesaj gözlənilir..."
             )
 
@@ -575,20 +545,13 @@ async def main():
 
             log.info("Sistem dayandırıldı.")
 
-            await disconnect_all()
-
-            server.close()
-
-            await server.wait_closed()
-
             raise
 
         except Exception:
 
             log.exception(
                 "Bağlantı xətası. "
-                "10 saniyədən sonra "
-                "yenidən qoşulacaq."
+                "10 saniyədən sonra yenidən qoşulacaq."
             )
 
         finally:
@@ -601,7 +564,7 @@ async def main():
 
 
 # =========================
-# SİSTEMİ BAŞLAT
+# START
 # =========================
 
 if __name__ == "__main__":
