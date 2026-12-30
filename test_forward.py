@@ -1,13 +1,205 @@
-return (
+import os
+import re
+import json
+import asyncio
+import urllib.request
+import urllib.error
+
+from telethon import TelegramClient, events
+from telethon.sessions import StringSession
+
+
+# ================= AYARLAR =================
+
+API_ID = int(os.getenv("API_ID"))
+API_HASH = os.getenv("API_HASH")
+
+SESSION_STRING = (
+    os.getenv("SESSION_STRING")
+    or os.getenv("STRING_SESSION")
+    or os.getenv("SESSION")
+)
+
+BOT_TOKEN = os.getenv("BOT_TOKEN")
+
+FREE_SOURCE_CHAT_ID = int(
+    os.getenv("FREE_SOURCE_CHAT_ID")
+    or os.getenv("EXTRA_SOURCE_CHAT_ID")
+)
+
+FREE_TARGET_CHAT_ID = int(
+    os.getenv("FREE_TARGET_CHAT_ID", "-1005977456524")
+)
+
+VIP_SOURCE_CHAT_ID = int(
+    os.getenv("VIP_SOURCE_CHAT_ID")
+)
+
+VIP_TARGET_CHAT_ID = int(
+    os.getenv("VIP_TARGET_CHAT_ID")
+)
+
+PORT = int(os.getenv("PORT", "10000"))
+
+
+# ================= TELEGRAM =================
+
+userbot = TelegramClient(
+    StringSession(SESSION_STRING),
+    API_ID,
+    API_HASH
+)
+
+
+# ================= LINK TAP =================
+
+def get_live_url(message):
+
+    text = message.message or ""
+
+    for entity in message.entities or []:
+
+        url = getattr(entity, "url", None)
+
+        if url and "tiktok.com" in url.lower():
+            return url
+
+    for row in getattr(message.reply_markup, "rows", []):
+
+        for button in getattr(row, "buttons", []):
+
+            url = getattr(button, "url", None)
+
+            if url and "tiktok.com" in url.lower():
+                return url
+
+    urls = re.findall(
+        r"https?://[^\s]+",
+        text
+    )
+
+    for url in urls:
+
+        if "tiktok.com" in url.lower():
+            return url
+
+    return None
+
+
+# ================= MƏLUMAT TAP =================
+
+def extract(pattern, text, default="-"):
+
+    match = re.search(
+        pattern,
+        text,
+        re.I | re.M
+    )
+
+    if match:
+        return match.group(1).strip()
+
+    return default
+
+
+# ================= FREE FORMAT =================
+
+def format_message(text, live_url):
+
+    username = extract(
+        r"TT-ID\s*[>:]\s*([^\s]+)",
+        text
+    )
+
+    time = extract(
+        r"TIME\s*:\s*([^\n]+)",
+        text
+    )
+
+    box = extract(
+        r"BOX\s*:\s*([^\s]+)",
+        text
+    )
+
+    viewers = extract(
+        r"BOX\s*:\s*[^\s]+\s*👀\s*([^\s]+)",
+        text
+    )
+
+    ratio = extract(
+        r"Ratio\s*:\s*([\d.]+)",
+        text
+    )
+
+    live = extract(
+        r"Live\s*:\s*([^\n]+)",
+        text,
+        "TikTok LIVE"
+    )
+
+    flag_match = re.search(
+        r"[\U0001F1E6-\U0001F1FF]{2}",
+        text
+    )
+
+    flag = flag_match.group(0) if flag_match else "🌍"
+
+    if not live_url:
+        return None
+
+    return (
         f"• TT-ID > {username}\n"
-        f"•⏳TIME: {time}\n"
+        f"•⏳ TIME: {time}\n"
         f"•🎁 BOX: {box} 👀 {viewers}\n"
         f"•⚖️ Ratio: {ratio} xu 🔥 {flag}\n"
         f"{live_url}\n"
-        f"•☁️Live: {live}"
+        f"•☁️ Live: {live}"
     )
 
-# ================= MESAJI GÖNDƏR =================
+
+# ================= BOT API =================
+
+def send_message_sync(target_id, text):
+
+    url = (
+        f"https://api.telegram.org/"
+        f"bot{BOT_TOKEN}/sendMessage"
+    )
+
+    data = json.dumps({
+        "chat_id": target_id,
+        "text": text,
+        "disable_web_page_preview": True
+    }).encode("utf-8")
+
+    request = urllib.request.Request(
+        url,
+        data=data,
+        headers={
+            "Content-Type": "application/json"
+        }
+    )
+
+    with urllib.request.urlopen(
+        request,
+        timeout=20
+    ) as response:
+
+        return json.loads(
+            response.read().decode("utf-8")
+        )
+
+
+async def send_message(target_id, text):
+
+    return await asyncio.to_thread(
+        send_message_sync,
+        target_id,
+        text
+    )
+
+
+# ================= MESAJLARI İŞLƏ =================
 
 async def handle(event, target_id, vip=False):
 
@@ -16,81 +208,113 @@ async def handle(event, target_id, vip=False):
         text = event.raw_text or ""
 
         # BAG mesajlarını göndərmə
-        if re.search(r"\bBAG\s*:", text, re.I):
-            print("BAG mesajı keçildi")
+        if re.search(
+            r"\bBAG\s*:",
+            text,
+            re.I
+        ):
+            print("BAG mesajı keçildi", flush=True)
             return
 
-        live_url = get_live_url(event.message)
+        # Yalnız BOX mesajları
+        if not re.search(
+            r"\bBOX\s*:",
+            text,
+            re.I
+        ):
+            return
+
+        live_url = get_live_url(
+            event.message
+        )
+
+        # LIVE linki yoxdursa göndərmə
+        if not live_url:
+            print("LIVE linki yoxdur", flush=True)
+            return
 
         if vip:
 
-            # VIP yalnız BOX mesajlarını götürür
-            if not re.search(
-                r"\bBOX\s*:",
-                text,
-                re.I
-            ):
-                print("VIP: BOX deyil")
-                return
-
-            # VIP yalnız orijinal linki olan mesajlar
-            if not live_url:
-                print("VIP: LIVE linki yoxdur")
-                return
-
-            # Link gizlidirsə və ya düymədədirsə əlavə et
-            if live_url not in text:
-                text += f"\n{live_url}"
-
-            # VIP mesajını olduğu kimi saxla
+            # VIP orijinal mesaj
             formatted = text
+
+            if live_url not in formatted:
+                formatted += f"\n{live_url}"
 
         else:
 
-            # FREE köhnə format sistemi
+            # Free xüsusi format
             formatted = format_message(
                 text,
                 live_url
             )
 
             if not formatted:
-                print("Free: mesaj uyğun deyil")
                 return
 
-        await bot.send_message(
+        await send_message(
             target_id,
-            formatted,
-            link_preview=False
+            formatted
         )
 
         if vip:
-            print("VIP mesajı göndərildi")
-        else:
-            print("Free mesajı göndərildi")
+            print(
+                "VIP mesajı göndərildi",
+                target_id,
+                flush=True
+            )
 
-        print("Target:", target_id)
+        else:
+            print(
+                "FREE mesajı göndərildi",
+                target_id,
+                flush=True
+            )
+
+    except urllib.error.HTTPError as e:
+
+        error = e.read().decode(
+            "utf-8",
+            errors="replace"
+        )
+
+        print(
+            "Telegram göndərmə xətası:",
+            error,
+            flush=True
+        )
 
     except Exception as e:
 
-        print("Göndərmə xətası:", str(e))
+        print(
+            "Göndərmə xətası:",
+            str(e),
+            flush=True
+        )
 
-# ================= FREE =================
+
+# ================= FREE MƏNBƏ =================
 
 @userbot.on(
-    events.NewMessage(chats=EXTRA_SOURCE_CHAT_ID)
+    events.NewMessage(
+        chats=FREE_SOURCE_CHAT_ID
+    )
 )
-async def normal_handler(event):
+async def free_handler(event):
 
     await handle(
         event,
-        TARGET_CHAT_ID,
+        FREE_TARGET_CHAT_ID,
         vip=False
     )
 
-# ================= VIP =================
+
+# ================= VIP MƏNBƏ =================
 
 @userbot.on(
-    events.NewMessage(chats=VIP_SOURCE_CHAT_ID)
+    events.NewMessage(
+        chats=VIP_SOURCE_CHAT_ID
+    )
 )
 async def vip_handler(event):
 
@@ -99,6 +323,7 @@ async def vip_handler(event):
         VIP_TARGET_CHAT_ID,
         vip=True
     )
+
 
 # ================= RENDER HEALTH =================
 
@@ -111,7 +336,8 @@ async def health_handler(reader, writer):
         writer.write(
             b"HTTP/1.1 200 OK\r\n"
             b"Content-Type: text/plain\r\n"
-            b"Connection: close\r\n\r\n"
+            b"Connection: close\r\n"
+            b"\r\n"
             b"Bot aktivdir"
         )
 
@@ -119,12 +345,17 @@ async def health_handler(reader, writer):
 
     except Exception as e:
 
-        print("Health xətası:", e)
+        print(
+            "Health xətası:",
+            e,
+            flush=True
+        )
 
     finally:
 
         writer.close()
         await writer.wait_closed()
+
 
 async def health_server():
 
@@ -134,36 +365,14 @@ async def health_server():
         PORT
     )
 
-    print("Health server aktivdir")
+    print(
+        f"Health server aktivdir: {PORT}",
+        flush=True
+    )
 
     async with server:
         await server.serve_forever()
 
-# ================= MONITOR =================
-
-async def monitor():
-
-    while True:
-
-        try:
-
-            if not userbot.is_connected():
-
-                print("Userbot yenidən qoşulur")
-
-                await userbot.connect()
-
-            if not bot.is_connected():
-
-                print("Bot yenidən qoşulur")
-
-                await bot.connect()
-
-        except Exception as e:
-
-            print("Monitor xətası:", e)
-
-        await asyncio.sleep(30)
 
 # ================= START =================
 
@@ -171,23 +380,49 @@ async def main():
 
     await userbot.start()
 
-    await bot.start(bot_token=BOT_TOKEN)
+    print(
+        "============================",
+        flush=True
+    )
 
-    print("============================")
-    print("Userbot aktivdir")
-    print("Bot aktivdir")
-    print("Free sistem aktivdir")
-    print("VIP sistem aktivdir")
-    print("VIP link filtri aktivdir")
-    print("============================")
+    print("Userbot aktivdir", flush=True)
+    print("1 Free sistem aktivdir", flush=True)
+    print("1 VIP sistem aktivdir", flush=True)
+    print("BAG filtri aktivdir", flush=True)
+    print("LIVE link filtri aktivdir", flush=True)
+
+    print(
+        f"FREE mənbə: {FREE_SOURCE_CHAT_ID}",
+        flush=True
+    )
+
+    print(
+        f"FREE hədəf: {FREE_TARGET_CHAT_ID}",
+        flush=True
+    )
+
+    print(
+        f"VIP mənbə: {VIP_SOURCE_CHAT_ID}",
+        flush=True
+    )
+
+    print(
+        f"VIP hədəf: {VIP_TARGET_CHAT_ID}",
+        flush=True
+    )
+
+    print(
+        "============================",
+        flush=True
+    )
 
     await asyncio.gather(
         health_server(),
-        monitor(),
         userbot.run_until_disconnected()
     )
 
-if name == "main":
+
+if __name__ == "__main__":
 
     while True:
 
@@ -195,9 +430,17 @@ if name == "main":
 
             asyncio.run(main())
 
+        except KeyboardInterrupt:
+
+            break
+
         except Exception as e:
 
-            print("Sistem xətası:", e)
+            print(
+                "Sistem xətası:",
+                str(e),
+                flush=True
+            )
 
-import time
+            import time
             time.sleep(10)
