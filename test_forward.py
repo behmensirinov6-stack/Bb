@@ -1,457 +1,316 @@
-import asyncio
 import os
-import sys
-import logging
 import re
-
+import asyncio
 from telethon import TelegramClient, events
 from telethon.sessions import StringSession
-from telethon.tl.functions.updates import GetStateRequest
 
-# =========================
-# LOG
-# =========================
+# ================= AYARLAR =================
 
-logging.basicConfig(
-    stream=sys.stdout,
-    level=logging.INFO,
-    format="%(asctime)s | %(levelname)s | %(message)s"
+API_ID = int(os.environ.get("API_ID", "0"))
+API_HASH = os.environ.get("API_HASH", "")
+
+SESSION = (
+    os.environ.get("SESSION_STRING")
+    or os.environ.get("STRING_SESSION")
+    or os.environ.get("SESSION")
+    or ""
 )
 
-log = logging.getLogger("sandiq_bot")
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 
+EXTRA_SOURCE_CHAT_ID = int(
+    os.environ.get("EXTRA_SOURCE_CHAT_ID", "0")
+)
 
-# =========================
-# ENV
-# =========================
+VIP_SOURCE_CHAT_ID = int(
+    os.environ.get("VIP_SOURCE_CHAT_ID", "0")
+)
 
-def require_env(name):
-    value = os.getenv(name, "").strip()
-    if not value:
-        log.error("Environment yoxdur: %s", name)
-        sys.exit(1)
-    return value
+TARGET_CHAT_ID = int(
+    os.environ.get("TARGET_CHAT_ID", "0")
+)
 
+VIP_TARGET_CHAT_ID = int(
+    os.environ.get("VIP_TARGET_CHAT_ID", "0")
+)
 
-API_ID = int(require_env("API_ID"))
-API_HASH = require_env("API_HASH")
-SESSION_STRING = require_env("SESSION_STRING")
-BOT_TOKEN = require_env("BOT_TOKEN")
+PORT = int(os.environ.get("PORT", "10000"))
 
-NORMAL_SOURCE = int(require_env("EXTRA_SOURCE_CHAT_ID"))
-NORMAL_TARGET = int(require_env("TARGET_CHAT_ID"))
-
-VIP_SOURCE = int(os.getenv("VIP_SOURCE_CHAT_ID", "0") or "0")
-VIP_TARGET = int(os.getenv("VIP_TARGET_CHAT_ID", "0") or "0")
-
-
-# =========================
-# CLIENTS
-# =========================
+# ================= CLIENT =================
 
 userbot = TelegramClient(
-    StringSession(SESSION_STRING),
+    StringSession(SESSION),
     API_ID,
-    API_HASH,
-    auto_reconnect=True,
-    connection_retries=None,
-    request_retries=5,
-    retry_delay=5,
-    timeout=20,
-    receive_updates=True
+    API_HASH
 )
 
 bot = TelegramClient(
-    StringSession(),
+    "bot",
     API_ID,
-    API_HASH,
-    auto_reconnect=True,
-    connection_retries=None,
-    request_retries=5,
-    retry_delay=5,
-    timeout=20,
-    receive_updates=True
+    API_HASH
 )
 
-system_ready = False
-
-
-# =========================
-# FORMAT
-# =========================
-
-def extract(pattern, text):
-    result = re.search(pattern, text, re.IGNORECASE)
-    return result.group(1).strip() if result else None
-
+# ================= LINK =================
 
 def get_live_url(message):
+
     text = message.raw_text or ""
 
     match = re.search(
-        r"https?://[^\s<>]+",
+        r"https?://(?:www\.)?(?:tiktok\.com|vt\.tiktok\.com|vm\.tiktok\.com)/[^\s]+",
         text,
-        re.IGNORECASE
+        re.I
     )
 
     if match:
-        url = match.group(0).rstrip(".,)")
-        if "tiktok.com/" in url.lower():
-            return url
+        return match.group(0)
+
+    if message.entities:
+        for entity in message.entities:
+            url = getattr(entity, "url", None)
+
+            if url and "tiktok.com" in url:
+                return url
 
     if message.buttons:
         for row in message.buttons:
             for button in row:
-                url = getattr(button, "url", None)
-
-                if url and "tiktok.com/" in url.lower():
-                    return url
+                if button.url and "tiktok.com" in button.url:
+                    return button.url
 
     return None
 
+# ================= MESAJ FORMATI =================
 
-def format_message(message):
-    text = message.raw_text or ""
+def format_message(text, live_url=None):
 
-    username = extract(
-        r"(?:TT[- ]?ID|İstifadəçi|gönderen)"
-        r"\s*[:>]\s*@?([\w.\-]+)",
-        text
+    username = re.search(
+        r"(?:TT-ID|TikTok ID|Username|User ID)\s*[:>]\s*@?([a-zA-Z0-9._]+)",
+        text,
+        re.I
     )
 
-    time_info = extract(
-        r"(?:TIME|ZAMAN|SÜRE)\s*:\s*([^\n]+)",
-        text
-    )
-
-    box = extract(
-        r"(?:BOX|SANDIQ|KUTU)\s*:\s*(\d+\s*/\s*\d+)",
-        text
-    )
-
-    viewers = extract(
-        r"👀\s*:?\s*(\d+)",
-        text
-    )
-
-    ratio = extract(
-        r"(?:RATIO|ƏMSAL|ORAN)"
-        r"\s*:\s*([\d.,]+)",
-        text
-    )
-
-    country = extract(
-        r"Ratio[^\n]*?([\U0001F1E6-\U0001F1FF]{2})",
-        text
-    )
-
-    live = extract(
-        r"(?:☁️?\s*Live|LIVE INFO)\s*:\s*([^\n]+)",
-        text
-    )
-
-    live_url = get_live_url(message)
-
-    # Əsas məlumat yoxdursa göndərmə
-    if not all([username, box, viewers, ratio, live_url]):
-        log.info("Uyğun olmayan mesaj: %s", message.id)
-        return None
-
-    # Mənbədə olmayan məlumat uydurulmur
-    if not time_info or not live:
-        log.info(
-            "TIME və ya LIVE məlumatı yoxdur: %s",
-            message.id
+    if not username:
+        username = re.search(
+            r"tiktok\.com/@([a-zA-Z0-9._]+)",
+            text,
+            re.I
         )
+
+    if not username:
+        username = re.search(
+            r"@([a-zA-Z0-9._]+)",
+            text
+        )
+
+    box = re.search(
+        r"(?:BOX|Sandıq|Treasure Box)\s*[:>]\s*(\d+\s*/\s*\d+)",
+        text,
+        re.I
+    )
+
+    if not box:
+        box = re.search(r"\b\d+\s*/\s*\d+\b", text)
+
+    viewers = re.search(
+        r"(?:👀|Viewers|İzləyici)\s*[:>]?\s*(\d+)",
+        text,
+        re.I
+    )
+
+    ratio = re.search(
+        r"(?:Ratio|Oran|Əmsal)\s*[:>]\s*([\d.,]+)",
+        text,
+        re.I
+    )
+
+    time = re.search(
+        r"(?:TIME|Vaxt)\s*[:>]\s*([^\n\r]+)",
+        text,
+        re.I
+    )
+
+    live = re.search(
+        r"(?:☁️\s*)?Live\s*[:>]\s*([^\n\r]+)",
+        text,
+        re.I
+    )
+
+    flag = re.search(
+        r"[\U0001F1E6-\U0001F1FF]{2}",
+        text
+    )
+
+    if not username or not box:
         return None
 
-    box = re.sub(r"\s+", "", box)
+    username = username.group(1)
 
-    country_text = f" {country}" if country else ""
+    box = re.sub(
+        r"\s+",
+        "",
+        box.group(1) if box.lastindex else box.group(0)
+    )
 
-    return (
+    viewers = viewers.group(1) if viewers else "-"
+    ratio = ratio.group(1) if ratio else "-"
+    time = time.group(1).strip() if time else "-"
+    live = live.group(1).strip() if live else "-"
+    flag = flag.group(0) if flag else ""
+
+    if not live_url:
+        live_url = f"https://tiktok.com/@{username}/live"
+
+    message = (
         f"• TT-ID > {username}\n"
-        f"•⏳TIME: {time_info}\n"
+        f"•⏳TIME: {time}\n"
         f"•🎁 BOX: {box} 👀 {viewers}\n"
-        f"•⚖️ Ratio: {ratio} xu 🔥{country_text}\n"
+        f"•⚖️ Ratio: {ratio} xu 🔥 {flag}\n"
         f"{live_url}\n"
         f"•☁️Live: {live}"
     )
 
+    return message
 
-# =========================
-# HANDLER
-# =========================
+# ================= FORWARD =================
 
-async def handle(event, target):
+async def handle(event, target_id):
+
     try:
-        if not event.message.raw_text:
-            return
 
-        log.info(
-            "Mesaj gəldi: %s",
-            event.message.id
-        )
+        text = event.raw_text or ""
 
-        new_message = format_message(event.message)
+        live_url = get_live_url(event.message)
 
-        if not new_message:
+        formatted = format_message(text, live_url)
+
+        if not formatted:
+            print("Mesaj uyğun deyil, keçildi")
             return
 
         await bot.send_message(
-            target,
-            new_message,
+            target_id,
+            formatted,
             link_preview=False
         )
 
-        log.info(
-            "Göndərildi: %s → %s",
-            event.message.id,
-            target
-        )
+        print("Mesaj göndərildi:", target_id)
 
-    except Exception:
-        log.exception("Mesaj göndərmə xətası")
+    except Exception as e:
 
+        print("Göndərmə xətası:", str(e))
 
-# =========================
-# NORMAL
-# =========================
+# ================= NORMAL =================
 
-@userbot.on(events.NewMessage(chats=NORMAL_SOURCE))
-async def on_normal(event):
-    await handle(event, NORMAL_TARGET)
+@userbot.on(
+    events.NewMessage(chats=EXTRA_SOURCE_CHAT_ID)
+)
+async def normal_handler(event):
 
+    await handle(event, TARGET_CHAT_ID)
 
-# =========================
-# VIP
-# =========================
+# ================= VIP =================
 
-if VIP_SOURCE and VIP_TARGET:
+@userbot.on(
+    events.NewMessage(chats=VIP_SOURCE_CHAT_ID)
+)
+async def vip_handler(event):
 
-    @userbot.on(events.NewMessage(chats=VIP_SOURCE))
-    async def on_vip(event):
-        await handle(event, VIP_TARGET)
+    await handle(event, VIP_TARGET_CHAT_ID)
 
+# ================= RENDER HEALTH =================
 
-# =========================
-# HEALTH
-# =========================
-
-async def handle_http(reader, writer):
-    global system_ready
+async def health_handler(reader, writer):
 
     try:
-        await asyncio.wait_for(
-            reader.read(1024),
-            timeout=10
-        )
 
-        if (
-            system_ready
-            and userbot.is_connected()
-            and bot.is_connected()
-        ):
-            status = b"200 OK"
-            body = b"OK"
-        else:
-            status = b"503 Service Unavailable"
-            body = b"OFFLINE"
+        await reader.read(1024)
 
         writer.write(
-            b"HTTP/1.1 " + status
-            + b"\r\nContent-Length: "
-            + str(len(body)).encode()
-            + b"\r\nConnection: close\r\n\r\n"
-            + body
+            b"HTTP/1.1 200 OK\r\n"
+            b"Content-Type: text/plain\r\n"
+            b"Connection: close\r\n\r\n"
+            b"Bot aktivdir"
         )
 
         await writer.drain()
 
-    except Exception:
+    except:
         pass
 
     finally:
         writer.close()
+        await writer.wait_closed()
 
+async def health_server():
 
-async def start_health_server():
-    port = int(os.getenv("PORT", "10000"))
-
-    await asyncio.start_server(
-        handle_http,
+    server = await asyncio.start_server(
+        health_handler,
         "0.0.0.0",
-        port
+        PORT
     )
 
-    log.info("Health server port=%s", port)
+    print("Health server aktivdir")
 
+    async with server:
+        await server.serve_forever()
 
-# =========================
-# MONITOR
-# =========================
+# ================= MONITOR =================
 
-async def monitor_connections():
-    while True:
-        await asyncio.sleep(60)
-
-        if not userbot.is_connected():
-            raise ConnectionError(
-                "Userbot bağlantısı kəsildi."
-            )
-
-        if not bot.is_connected():
-            raise ConnectionError(
-                "Bot bağlantısı kəsildi."
-            )
-
-        await asyncio.wait_for(
-            userbot(GetStateRequest()),
-            timeout=30
-        )
-
-        await asyncio.wait_for(
-            bot.get_me(),
-            timeout=30
-        )
-
-        log.info("Telegram bağlantıları aktivdir.")
-
-
-async def watch_disconnect(client, name):
-    await client.disconnected
-
-    raise ConnectionError(
-        f"{name} bağlantısı bağlandı."
-    )
-
-
-async def run_system():
-    tasks = [
-        asyncio.create_task(monitor_connections()),
-        asyncio.create_task(
-            watch_disconnect(userbot, "Userbot")
-        ),
-        asyncio.create_task(
-            watch_disconnect(bot, "Bot")
-        )
-    ]
-
-    try:
-        await asyncio.gather(*tasks)
-
-    finally:
-        for task in tasks:
-            task.cancel()
-
-        await asyncio.gather(
-            *tasks,
-            return_exceptions=True
-        )
-
-
-async def disconnect_all():
-    await asyncio.gather(
-        userbot.disconnect(),
-        bot.disconnect(),
-        return_exceptions=True
-    )
-
-
-# =========================
-# MAIN
-# =========================
-
-async def main():
-    global system_ready
-
-    await start_health_server()
+async def monitor():
 
     while True:
-        system_ready = False
 
         try:
-            log.info("Telegram bağlantıları qurulur...")
 
-            await bot.start(bot_token=BOT_TOKEN)
+            if not userbot.is_connected():
 
-            bot_me = await bot.get_me()
+                print("Userbot yenidən qoşulur")
 
-            log.info(
-                "Göndərən bot: @%s",
-                bot_me.username
-            )
+                await userbot.connect()
 
-            await userbot.connect()
+            if not bot.is_connected():
 
-            if not await userbot.is_user_authorized():
-                log.error(
-                    "SESSION_STRING etibarsızdır."
-                )
+                print("Bot yenidən qoşulur")
 
-                await asyncio.sleep(60)
-                continue
+                await bot.connect()
 
-            me = await userbot.get_me()
+        except Exception as e:
 
-            log.info(
-                "Userbot aktivdir: %s",
-                me.first_name
-            )
+            print("Monitor xətası:", e)
 
-            await userbot.get_dialogs()
-            await userbot.get_entity(NORMAL_SOURCE)
+        await asyncio.sleep(30)
 
-            if VIP_SOURCE and VIP_TARGET:
-                await userbot.get_entity(VIP_SOURCE)
+# ================= START =================
 
-            await bot.get_dialogs()
-            await bot.get_entity(NORMAL_TARGET)
+async def main():
 
-            if VIP_SOURCE and VIP_TARGET:
-                await bot.get_entity(VIP_TARGET)
+    await userbot.start()
 
-            log.info(
-                "Normal: %s → %s",
-                NORMAL_SOURCE,
-                NORMAL_TARGET
-            )
+    await bot.start(bot_token=BOT_TOKEN)
 
-            if VIP_SOURCE and VIP_TARGET:
-                log.info(
-                    "VIP: %s → %s",
-                    VIP_SOURCE,
-                    VIP_TARGET
-                )
+    print("Userbot aktivdir")
+    print("Bot aktivdir")
+    print("Normal sistem aktivdir")
+    print("VIP sistem aktivdir")
 
-            system_ready = True
-
-            log.info("SİSTEM AKTİVDİR.")
-
-            await run_system()
-
-        except asyncio.CancelledError:
-            raise
-
-        except Exception:
-            log.exception(
-                "10 saniyədən sonra yenidən qoşulacaq."
-            )
-
-        finally:
-            system_ready = False
-            await disconnect_all()
-
-        await asyncio.sleep(10)
-
+    await asyncio.gather(
+        health_server(),
+        monitor(),
+        userbot.run_until_disconnected()
+    )
 
 if __name__ == "__main__":
-    try:
-        asyncio.run(main())
 
-    except KeyboardInterrupt:
-        pass
+    while True:
 
-    except Exception:
-        log.exception("Proqram dayandı.")
-        sys.exit(1)
+        try:
+
+            asyncio.run(main())
+
+        except Exception as e:
+
+            print("Sistem xətası:", e)
+
+            import time
+            time.sleep(10)
