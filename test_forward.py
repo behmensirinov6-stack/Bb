@@ -1,3 +1,9 @@
+"""
+🇦🇿 TİKTOK SANDIQ AZ — Userbot → Bot relay
+===========================================
+Mənbədən oxuyur, formatlayır, hədəfə göndərir.
+Protected Content olsa belə, send_message ilə işləyir.
+"""
 
 import asyncio
 import os
@@ -108,27 +114,27 @@ def extract(pattern, text):
 def format_message(text):
 
     username = extract(
-        r"(?:TT[- ]?ID|İstifadəçi)\s*[:>]\s*@?([\w.]+)",
+        r"(?:TT[- ]?ID|İstifadəçi|gönderen)\s*[:>]\s*@?([\w.]+)",
         text
     )
 
     box = extract(
-        r"(?:BOX|SANDIQ|ÇANTA|CANTA)\s*:\s*(\d+\s*/\s*\d+)",
+        r"(?:BOX|SANDIQ|ÇANTA|CANTA|kutu)\s*:\s*(\d+\s*/\s*\d+)",
         text
     )
 
     ratio = extract(
-        r"(?:RATIO|Qazanma əmsalı)\s*:\s*([\d.,]+)\s*x?",
+        r"(?:RATIO|Qazanma əmsalı|oran)\s*:\s*([\d.,]+)\s*x?",
         text
     )
 
     viewers = extract(
-        r"(?:İZLEYİCİ|İZLƏYİCİ)(?:\s*(?:sayı|sayı­sı))?\s*:\s*([\d.,]+)",
+        r"(?:İZLEYİCİ|İZLƏYİCİ|izleyici|👀)(?:\s*(?:sayı|sayı­sı))?\s*:\s*([\d.,]+)",
         text
     )
 
     chance = extract(
-        r"(?:ŞANS|Qazanma ehtimalı)\s*:\s*%?\s*([\d.,]+)",
+        r"(?:ŞANS|Qazanma ehtimalı|şans)\s*:\s*%?\s*([\d.,]+)",
         text
     )
 
@@ -191,6 +197,7 @@ def get_live_url(message):
                 or "yayina git" in name
                 or "canlı yayıma keç" in name
                 or "canli yayima kec" in name
+                or "link" in name
             ):
 
                 if url and url.startswith("https://"):
@@ -220,15 +227,8 @@ async def on_source_message(event):
         if not text:
             return
 
-        chat = await event.get_chat()
-
-        if getattr(chat, "noforwards", False):
-
-            log.warning(
-                "Mənbədə məzmun qorunması aktivdir."
-            )
-
-            return
+        # Məzmun qorunması yoxlaması SİLİNDİ
+        # (send_message ilə işləyir)
 
         # Mesajı formatla
         new_message = format_message(text)
