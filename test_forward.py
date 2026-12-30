@@ -50,12 +50,13 @@ bot = TelegramClient(
     API_HASH
 )
 
-# ================= TIKTOK LIVE LINK =================
+# ================= LINK =================
 
 def get_live_url(message):
 
     text = message.raw_text or ""
 
+    # Mətn içində birbaşa LIVE linki
     match = re.search(
         r"https?://(?:www\.)?tiktok\.com/@[a-zA-Z0-9._]+/live/?(?:\?[^\s]*)?",
         text,
@@ -65,7 +66,7 @@ def get_live_url(message):
     if match:
         return match.group(0)
 
-    # Mətnə əlavə edilmiş gizli linkləri yoxla
+    # Gizli mətn linkləri
     if message.entities:
         for entity in message.entities:
 
@@ -78,7 +79,7 @@ def get_live_url(message):
             ):
                 return url
 
-    # Mesaj düyməsindəki linki yoxla
+    # Düymədə olan linklər
     if message.buttons:
         for row in message.buttons:
             for button in row:
@@ -94,9 +95,104 @@ def get_live_url(message):
 
     return None
 
+# ================= FREE MESAJ FORMATI =================
+
+def format_message(text, live_url=None):
+
+    # BAG mesajlarını göndərmə
+    if re.search(r"\bBAG\s*:", text, re.I):
+        return None
+
+    username = re.search(
+        r"(?:TT-ID|TikTok ID|Username|User ID)\s*[:>]\s*@?([a-zA-Z0-9._]+)",
+        text,
+        re.I
+    )
+
+    if not username:
+        username = re.search(
+            r"tiktok\.com/@([a-zA-Z0-9._]+)",
+            text,
+            re.I
+        )
+
+    if not username:
+        username = re.search(
+            r"@([a-zA-Z0-9._]+)",
+            text
+        )
+
+    box = re.search(
+        r"(?:BOX|Sandıq|Treasure Box)\s*[:>]\s*(\d+\s*/\s*\d+)",
+        text,
+        re.I
+    )
+
+    if not box:
+        box = re.search(r"\b\d+\s*/\s*\d+\b", text)
+
+    viewers = re.search(
+        r"(?:👀|Viewers|İzləyici)\s*[:>]?\s*(\d+)",
+        text,
+        re.I
+    )
+
+    ratio = re.search(
+        r"(?:Ratio|Oran|Əmsal)\s*[:>]\s*([\d.,]+)",
+        text,
+        re.I
+    )
+
+    time = re.search(
+        r"(?:TIME|Vaxt)\s*[:>]\s*([^\n\r]+)",
+        text,
+        re.I
+    )
+
+    live = re.search(
+        r"(?:☁️\s*)?Live\s*[:>]\s*([^\n\r]+)",
+        text,
+        re.I
+    )
+
+    flag = re.search(
+        r"[\U0001F1E6-\U0001F1FF]{2}",
+        text
+    )
+
+    if not username or not box:
+        return None
+
+    username = username.group(1)
+
+    box = re.sub(
+        r"\s+",
+        "",
+        box.group(1) if box.lastindex else box.group(0)
+    )
+
+    viewers = viewers.group(1) if viewers else "-"
+    ratio = ratio.group(1) if ratio else "-"
+    time = time.group(1).strip() if time else "-"
+    live = live.group(1).strip() if live else "-"
+    flag = flag.group(0) if flag else ""
+
+    # Free üçün link yoxdursa avtomatik yarat
+    if not live_url:
+        live_url = f"https://tiktok.com/@{username}/live"
+
+    return (
+        f"• TT-ID > {username}\n"
+        f"•⏳TIME: {time}\n"
+        f"•🎁 BOX: {box} 👀 {viewers}\n"
+        f"•⚖️ Ratio: {ratio} xu 🔥 {flag}\n"
+        f"{live_url}\n"
+        f"•☁️Live: {live}"
+    )
+
 # ================= MESAJI GÖNDƏR =================
 
-async def handle(event, target_id):
+async def handle(event, target_id, vip=False):
 
     try:
 
@@ -107,44 +203,72 @@ async def handle(event, target_id):
             print("BAG mesajı keçildi")
             return
 
-        # Yalnız BOX mesajları
-        if not re.search(r"\bBOX\s*:", text, re.I):
-            print("BOX deyil, keçildi")
-            return
-
-        # Mənbədəki həqiqi LIVE linkini tap
         live_url = get_live_url(event.message)
 
-        if not live_url:
-            print("LIVE linki yoxdur, keçildi")
-            return
+        if vip:
 
-        # Əgər link düymədədirsə, mətnə əlavə et
-        if live_url not in text:
-            text += f"\n{live_url}"
+            # VIP yalnız BOX mesajlarını götürür
+            if not re.search(
+                r"\bBOX\s*:",
+                text,
+                re.I
+            ):
+                print("VIP: BOX deyil")
+                return
 
-        # Mesajı olduğu kimi göndər
+            # VIP yalnız orijinal linki olan mesajlar
+            if not live_url:
+                print("VIP: LIVE linki yoxdur")
+                return
+
+            # Link gizlidirsə və ya düymədədirsə əlavə et
+            if live_url not in text:
+                text += f"\n{live_url}"
+
+            # VIP mesajını olduğu kimi saxla
+            formatted = text
+
+        else:
+
+            # FREE köhnə format sistemi
+            formatted = format_message(
+                text,
+                live_url
+            )
+
+            if not formatted:
+                print("Free: mesaj uyğun deyil")
+                return
+
         await bot.send_message(
             target_id,
-            text,
+            formatted,
             link_preview=False
         )
 
-        print("Mesaj göndərildi:", target_id)
-        print("LIVE:", live_url)
+        if vip:
+            print("VIP mesajı göndərildi")
+        else:
+            print("Free mesajı göndərildi")
+
+        print("Target:", target_id)
 
     except Exception as e:
 
         print("Göndərmə xətası:", str(e))
 
-# ================= NORMAL =================
+# ================= FREE =================
 
 @userbot.on(
     events.NewMessage(chats=EXTRA_SOURCE_CHAT_ID)
 )
 async def normal_handler(event):
 
-    await handle(event, TARGET_CHAT_ID)
+    await handle(
+        event,
+        TARGET_CHAT_ID,
+        vip=False
+    )
 
 # ================= VIP =================
 
@@ -153,7 +277,11 @@ async def normal_handler(event):
 )
 async def vip_handler(event):
 
-    await handle(event, VIP_TARGET_CHAT_ID)
+    await handle(
+        event,
+        VIP_TARGET_CHAT_ID,
+        vip=True
+    )
 
 # ================= RENDER HEALTH =================
 
@@ -228,11 +356,13 @@ async def main():
 
     await bot.start(bot_token=BOT_TOKEN)
 
+    print("============================")
     print("Userbot aktivdir")
     print("Bot aktivdir")
-    print("Normal sistem aktivdir")
+    print("Free sistem aktivdir")
     print("VIP sistem aktivdir")
-    print("Yalnız linkli BOX mesajları aktivdir")
+    print("VIP link filtri aktivdir")
+    print("============================")
 
     await asyncio.gather(
         health_server(),
