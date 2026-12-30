@@ -58,27 +58,62 @@ def get_live_url(message):
 
     text = message.message or ""
 
+    # 1. Yayına Git düyməsini tap
+    for row in getattr(message.reply_markup, "rows", []):
+
+        for button in getattr(row, "buttons", []):
+
+            button_text = getattr(
+                button, "text", ""
+            ).lower()
+
+            url = getattr(
+                button, "url", None
+            )
+
+            if "yayına git" in button_text:
+
+                if url:
+
+                    print(
+                        "Yayına Git linki tapıldı",
+                        flush=True
+                    )
+
+                    return url
+
+    # 2. Digər düymələrdə TikTok linki
+    for row in getattr(message.reply_markup, "rows", []):
+
+        for button in getattr(row, "buttons", []):
+
+            url = getattr(
+                button, "url", None
+            )
+
+            if url and "tiktok.com" in url.lower():
+
+                return url
+
+    # 3. Mesajın içində gizli linklər
     for entity in message.entities or []:
 
         url = getattr(entity, "url", None)
 
         if url and "tiktok.com" in url.lower():
+
             return url
 
-    for row in getattr(message.reply_markup, "rows", []):
-
-        for button in getattr(row, "buttons", []):
-
-            url = getattr(button, "url", None)
-
-            if url and "tiktok.com" in url.lower():
-                return url
-
-    urls = re.findall(r"https?://[^\s]+", text)
+    # 4. Mətn içindəki linklər
+    urls = re.findall(
+        r"https?://[^\s]+",
+        text
+    )
 
     for url in urls:
 
         if "tiktok.com" in url.lower():
+
             return url
 
     return None
@@ -95,6 +130,7 @@ def extract(pattern, text, default="-"):
     )
 
     if match:
+
         return match.group(1).strip()
 
     return default
@@ -143,6 +179,7 @@ def format_message(text, live_url):
     flag = flag_match.group(0) if flag_match else "🌍"
 
     if not live_url:
+
         return None
 
     return (
@@ -263,7 +300,12 @@ async def handle(event, target_id, vip=False):
             text,
             re.I
         ):
-            print("BAG mesajı keçildi", flush=True)
+
+            print(
+                "BAG mesajı keçildi",
+                flush=True
+            )
+
             return
 
         # Yalnız BOX mesajları
@@ -272,6 +314,7 @@ async def handle(event, target_id, vip=False):
             text,
             re.I
         ):
+
             return
 
         live_url = get_live_url(
@@ -280,7 +323,12 @@ async def handle(event, target_id, vip=False):
 
         # LIVE linki yoxdursa göndərmə
         if not live_url:
-            print("LIVE linki yoxdur", flush=True)
+
+            print(
+                "LIVE linki yoxdur",
+                flush=True
+            )
+
             return
 
         # SARI BOT mesajları
@@ -297,6 +345,7 @@ async def handle(event, target_id, vip=False):
             formatted = text
 
             if live_url not in formatted:
+
                 formatted += f"\n{live_url}"
 
         else:
@@ -308,6 +357,7 @@ async def handle(event, target_id, vip=False):
             )
 
             if not formatted:
+
                 return
 
         await send_message(
@@ -422,6 +472,7 @@ async def health_handler(reader, writer):
     finally:
 
         writer.close()
+
         await writer.wait_closed()
 
 
@@ -439,6 +490,7 @@ async def health_server():
     )
 
     async with server:
+
         await server.serve_forever()
 
 
@@ -453,12 +505,40 @@ async def main():
         flush=True
     )
 
-    print("Userbot aktivdir", flush=True)
-    print("1 Free sistem aktivdir", flush=True)
-    print("1 VIP sistem aktivdir", flush=True)
-    print("SARI BOT sistemi aktivdir", flush=True)
-    print("BAG filtri aktivdir", flush=True)
-    print("LIVE link filtri aktivdir", flush=True)
+    print(
+        "Userbot aktivdir",
+        flush=True
+    )
+
+    print(
+        "1 Free sistem aktivdir",
+        flush=True
+    )
+
+    print(
+        "1 VIP sistem aktivdir",
+        flush=True
+    )
+
+    print(
+        "SARI BOT sistemi aktivdir",
+        flush=True
+    )
+
+    print(
+        "Yayına Git link sistemi aktivdir",
+        flush=True
+    )
+
+    print(
+        "BAG filtri aktivdir",
+        flush=True
+    )
+
+    print(
+        "LIVE link filtri aktivdir",
+        flush=True
+    )
 
     print(
         f"FREE mənbə: {FREE_SOURCE_CHAT_ID}",
@@ -512,4 +592,5 @@ if __name__ == "__main__":
             )
 
             import time
+
             time.sleep(10)
