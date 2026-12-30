@@ -1,4 +1,3 @@
-
 import os
 import re
 import json
@@ -40,6 +39,10 @@ VIP_TARGET_CHAT_ID = int(
     os.getenv("VIP_TARGET_CHAT_ID")
 )
 
+# ===== YENİ: bir mənbə, bir hədəf =====
+SINGLE_SOURCE_CHAT_ID = int(os.getenv("SINGLE_SOURCE_CHAT_ID"))
+SINGLE_TARGET_CHAT_ID = int(os.getenv("SINGLE_TARGET_CHAT_ID"))
+
 PORT = int(os.getenv("PORT", "10000"))
 
 
@@ -52,6 +55,21 @@ userbot = TelegramClient(
 )
 
 
+# ================= TÜRKÇE lower =================
+
+def tr_lower(s: str) -> str:
+    return (
+        s.replace("İ", "i")
+         .replace("I", "i")
+         .replace("Ş", "ş")
+         .replace("Ğ", "ğ")
+         .replace("Ü", "ü")
+         .replace("Ö", "ö")
+         .replace("Ç", "ç")
+         .lower()
+    )
+
+
 # ================= LINK TAP =================
 
 def get_live_url(message):
@@ -59,13 +77,13 @@ def get_live_url(message):
     text = message.message or ""
 
     # 1. Yayına Git düyməsini tap
-    for row in getattr(message.reply_markup, "rows", []):
+    for row in getattr(message.reply_markup, "rows", []) or []:
 
-        for button in getattr(row, "buttons", []):
+        for button in getattr(row, "buttons", []) or []:
 
-            button_text = getattr(
-                button, "text", ""
-            ).lower()
+            button_text = tr_lower(
+                getattr(button, "text", "") or ""
+            )
 
             url = getattr(
                 button, "url", None
@@ -83,9 +101,9 @@ def get_live_url(message):
                     return url
 
     # 2. Digər düymələrdə TikTok linki
-    for row in getattr(message.reply_markup, "rows", []):
+    for row in getattr(message.reply_markup, "rows", []) or []:
 
-        for button in getattr(row, "buttons", []):
+        for button in getattr(row, "buttons", []) or []:
 
             url = getattr(
                 button, "url", None
@@ -146,7 +164,7 @@ def format_message(text, live_url):
     )
 
     time = extract(
-        r"TIME\s*:\s*([^\n]+)",
+        r"T[İI]ME\s*:\s*([^\n]+)",
         text
     )
 
@@ -292,7 +310,22 @@ async def handle(event, target_id, vip=False):
 
     try:
 
-        text = event.raw_text or ""
+        msg = event.message
+
+        # reply_markup boşdursa yenidən çək
+        if msg.reply_markup is None:
+
+            try:
+
+                msg = await userbot.get_messages(
+                    event.chat_id, ids=event.id
+                )
+
+            except Exception:
+
+                pass
+
+        text = msg.message or ""
 
         # BAG mesajlarını göndərmə
         if re.search(
@@ -317,9 +350,7 @@ async def handle(event, target_id, vip=False):
 
             return
 
-        live_url = get_live_url(
-            event.message
-        )
+        live_url = get_live_url(msg)
 
         # LIVE linki yoxdursa göndərmə
         if not live_url:
@@ -443,6 +474,22 @@ async def vip_handler(event):
     )
 
 
+# ================= SINGLE MƏNBƏ =================
+
+@userbot.on(
+    events.NewMessage(
+        chats=SINGLE_SOURCE_CHAT_ID
+    )
+)
+async def single_handler(event):
+
+    await handle(
+        event,
+        SINGLE_TARGET_CHAT_ID,
+        vip=False
+    )
+
+
 # ================= RENDER HEALTH =================
 
 async def health_handler(reader, writer):
@@ -521,6 +568,11 @@ async def main():
     )
 
     print(
+        "1 SINGLE sistem aktivdir",
+        flush=True
+    )
+
+    print(
         "SARI BOT sistemi aktivdir",
         flush=True
     )
@@ -557,6 +609,16 @@ async def main():
 
     print(
         f"VIP hədəf: {VIP_TARGET_CHAT_ID}",
+        flush=True
+    )
+
+    print(
+        f"SINGLE mənbə: {SINGLE_SOURCE_CHAT_ID}",
+        flush=True
+    )
+
+    print(
+        f"SINGLE hədəf: {SINGLE_TARGET_CHAT_ID}",
         flush=True
     )
 
