@@ -1,3 +1,4 @@
+
 import os
 import re
 import json
@@ -28,7 +29,7 @@ FREE_SOURCE_CHAT_ID = int(
 )
 
 FREE_TARGET_CHAT_ID = int(
-    os.getenv("FREE_TARGET_CHAT_ID", "-1005977456524")
+    os.getenv("FREE_TARGET_CHAT_ID", "-1005927108320")
 )
 
 VIP_SOURCE_CHAT_ID = int(
@@ -73,10 +74,7 @@ def get_live_url(message):
             if url and "tiktok.com" in url.lower():
                 return url
 
-    urls = re.findall(
-        r"https?://[^\s]+",
-        text
-    )
+    urls = re.findall(r"https?://[^\s]+", text)
 
     for url in urls:
 
@@ -157,6 +155,58 @@ def format_message(text, live_url):
     )
 
 
+# ================= SARI BOT FORMAT =================
+
+def format_sari_bot(text, live_url):
+
+    username = extract(
+        r"TT-ID\s*[>:]\s*([^\s]+)",
+        text
+    )
+
+    time = extract(
+        r"T[İI]ME\s*:\s*([^\n]+)",
+        text
+    )
+
+    box = extract(
+        r"BOX\s*:\s*([^\s]+)",
+        text
+    )
+
+    ratio = extract(
+        r"RAT[İI]O\s*:\s*([\d.]+)",
+        text
+    )
+
+    chance = extract(
+        r"ŞANS\s*:\s*([^\n]+)",
+        text
+    )
+
+    viewers = extract(
+        r"[İI]ZLEY[İI]C[İI]\s*:\s*([^\n]+)",
+        text
+    )
+
+    admin = extract(
+        r"YÖNET[İI]C[İI]\s*:\s*([^\s]+)",
+        text
+    )
+
+    return (
+        f"🟡 SARI BOT\n"
+        f"• TT-ID > {username}\n"
+        f"•⌛️ TİME: {time}\n"
+        f"•🎁 BOX: {box}\n"
+        f"•⚖️ RATİO: {ratio} xu\n"
+        f"•🎯 ŞANS: {chance}\n"
+        f"•👥 İZLEYİCİ: {viewers}\n"
+        f"•👨‍💼 YÖNETİCİ: {admin}\n"
+        f"🔗 {live_url}"
+    )
+
+
 # ================= BOT API =================
 
 def send_message_sync(target_id, text):
@@ -233,7 +283,15 @@ async def handle(event, target_id, vip=False):
             print("LIVE linki yoxdur", flush=True)
             return
 
-        if vip:
+        # SARI BOT mesajları
+        if "SARI BOT" in text.upper():
+
+            formatted = format_sari_bot(
+                text,
+                live_url
+            )
+
+        elif vip:
 
             # VIP orijinal mesaj
             formatted = text
@@ -257,7 +315,16 @@ async def handle(event, target_id, vip=False):
             formatted
         )
 
-        if vip:
+        if "SARI BOT" in text.upper():
+
+            print(
+                "SARI BOT mesajı göndərildi",
+                target_id,
+                flush=True
+            )
+
+        elif vip:
+
             print(
                 "VIP mesajı göndərildi",
                 target_id,
@@ -265,6 +332,7 @@ async def handle(event, target_id, vip=False):
             )
 
         else:
+
             print(
                 "FREE mesajı göndərildi",
                 target_id,
@@ -335,7 +403,7 @@ async def health_handler(reader, writer):
 
         writer.write(
             b"HTTP/1.1 200 OK\r\n"
-            b"Content-Type: text/plain\r\n"
+            b"Content-Type: text/plain; charset=utf-8\r\n"
             b"Connection: close\r\n"
             b"\r\n"
             b"Bot aktivdir"
@@ -388,6 +456,7 @@ async def main():
     print("Userbot aktivdir", flush=True)
     print("1 Free sistem aktivdir", flush=True)
     print("1 VIP sistem aktivdir", flush=True)
+    print("SARI BOT sistemi aktivdir", flush=True)
     print("BAG filtri aktivdir", flush=True)
     print("LIVE link filtri aktivdir", flush=True)
 
