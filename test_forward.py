@@ -50,14 +50,14 @@ bot = TelegramClient(
     API_HASH
 )
 
-# ================= LINK =================
+# ================= TIKTOK LIVE LINK =================
 
 def get_live_url(message):
 
     text = message.raw_text or ""
 
     match = re.search(
-        r"https?://(?:www\.)?(?:tiktok\.com|vt\.tiktok\.com|vm\.tiktok\.com)/[^\s]+",
+        r"https?://(?:www\.)?tiktok\.com/@[a-zA-Z0-9._]+/live/?(?:\?[^\s]*)?",
         text,
         re.I
     )
@@ -65,114 +65,36 @@ def get_live_url(message):
     if match:
         return match.group(0)
 
+    # Mətnə əlavə edilmiş gizli linkləri yoxla
     if message.entities:
         for entity in message.entities:
+
             url = getattr(entity, "url", None)
 
-            if url and "tiktok.com" in url:
+            if url and re.fullmatch(
+                r"https?://(?:www\.)?tiktok\.com/@[a-zA-Z0-9._]+/live/?(?:\?[^\s]*)?",
+                url,
+                re.I
+            ):
                 return url
 
+    # Mesaj düyməsindəki linki yoxla
     if message.buttons:
         for row in message.buttons:
             for button in row:
-                if button.url and "tiktok.com" in button.url:
-                    return button.url
+
+                url = getattr(button, "url", None)
+
+                if url and re.fullmatch(
+                    r"https?://(?:www\.)?tiktok\.com/@[a-zA-Z0-9._]+/live/?(?:\?[^\s]*)?",
+                    url,
+                    re.I
+                ):
+                    return url
 
     return None
 
-# ================= MESAJ FORMATI =================
-
-def format_message(text, live_url=None):
-
-    username = re.search(
-        r"(?:TT-ID|TikTok ID|Username|User ID)\s*[:>]\s*@?([a-zA-Z0-9._]+)",
-        text,
-        re.I
-    )
-
-    if not username:
-        username = re.search(
-            r"tiktok\.com/@([a-zA-Z0-9._]+)",
-            text,
-            re.I
-        )
-
-    if not username:
-        username = re.search(
-            r"@([a-zA-Z0-9._]+)",
-            text
-        )
-
-    box = re.search(
-        r"(?:BOX|Sandıq|Treasure Box)\s*[:>]\s*(\d+\s*/\s*\d+)",
-        text,
-        re.I
-    )
-
-    if not box:
-        box = re.search(r"\b\d+\s*/\s*\d+\b", text)
-
-    viewers = re.search(
-        r"(?:👀|Viewers|İzləyici)\s*[:>]?\s*(\d+)",
-        text,
-        re.I
-    )
-
-    ratio = re.search(
-        r"(?:Ratio|Oran|Əmsal)\s*[:>]\s*([\d.,]+)",
-        text,
-        re.I
-    )
-
-    time = re.search(
-        r"(?:TIME|Vaxt)\s*[:>]\s*([^\n\r]+)",
-        text,
-        re.I
-    )
-
-    live = re.search(
-        r"(?:☁️\s*)?Live\s*[:>]\s*([^\n\r]+)",
-        text,
-        re.I
-    )
-
-    flag = re.search(
-        r"[\U0001F1E6-\U0001F1FF]{2}",
-        text
-    )
-
-    if not username or not box:
-        return None
-
-    username = username.group(1)
-
-    box = re.sub(
-        r"\s+",
-        "",
-        box.group(1) if box.lastindex else box.group(0)
-    )
-
-    viewers = viewers.group(1) if viewers else "-"
-    ratio = ratio.group(1) if ratio else "-"
-    time = time.group(1).strip() if time else "-"
-    live = live.group(1).strip() if live else "-"
-    flag = flag.group(0) if flag else ""
-
-    if not live_url:
-        live_url = f"https://tiktok.com/@{username}/live"
-
-    message = (
-        f"• TT-ID > {username}\n"
-        f"•⏳TIME: {time}\n"
-        f"•🎁 BOX: {box} 👀 {viewers}\n"
-        f"•⚖️ Ratio: {ratio} xu 🔥 {flag}\n"
-        f"{live_url}\n"
-        f"•☁️Live: {live}"
-    )
-
-    return message
-
-# ================= FORWARD =================
+# ================= MESAJI GÖNDƏR =================
 
 async def handle(event, target_id):
 
@@ -180,21 +102,36 @@ async def handle(event, target_id):
 
         text = event.raw_text or ""
 
-        live_url = get_live_url(event.message)
-
-        formatted = format_message(text, live_url)
-
-        if not formatted:
-            print("Mesaj uyğun deyil, keçildi")
+        # BAG mesajlarını göndərmə
+        if re.search(r"\bBAG\s*:", text, re.I):
+            print("BAG mesajı keçildi")
             return
 
+        # Yalnız BOX mesajları
+        if not re.search(r"\bBOX\s*:", text, re.I):
+            print("BOX deyil, keçildi")
+            return
+
+        # Mənbədəki həqiqi LIVE linkini tap
+        live_url = get_live_url(event.message)
+
+        if not live_url:
+            print("LIVE linki yoxdur, keçildi")
+            return
+
+        # Əgər link düymədədirsə, mətnə əlavə et
+        if live_url not in text:
+            text += f"\n{live_url}"
+
+        # Mesajı olduğu kimi göndər
         await bot.send_message(
             target_id,
-            formatted,
+            text,
             link_preview=False
         )
 
         print("Mesaj göndərildi:", target_id)
+        print("LIVE:", live_url)
 
     except Exception as e:
 
@@ -235,10 +172,12 @@ async def health_handler(reader, writer):
 
         await writer.drain()
 
-    except:
-        pass
+    except Exception as e:
+
+        print("Health xətası:", e)
 
     finally:
+
         writer.close()
         await writer.wait_closed()
 
@@ -293,6 +232,7 @@ async def main():
     print("Bot aktivdir")
     print("Normal sistem aktivdir")
     print("VIP sistem aktivdir")
+    print("Yalnız linkli BOX mesajları aktivdir")
 
     await asyncio.gather(
         health_server(),
