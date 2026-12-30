@@ -1,10 +1,13 @@
 import os
 import re
 import asyncio
-from telethon import TelegramClient, events
+
+from urllib.parse import quote
+from telethon import TelegramClient, events, Button
 from telethon.sessions import StringSession
 
-# ================= AYARLAR =================
+
+# ================ AYARLAR ================
 
 API_ID = int(os.environ.get("API_ID", "0"))
 API_HASH = os.environ.get("API_HASH", "")
@@ -16,27 +19,29 @@ SESSION = (
     or ""
 )
 
+# VIP bot tokeni
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 
-EXTRA_SOURCE_CHAT_ID = int(
-    os.environ.get("EXTRA_SOURCE_CHAT_ID", "0")
-)
+# MOR SADIK bot tokeni
+NEW_BOT_TOKEN = os.environ.get("NEW_BOT_TOKEN", "")
 
+# Hər iki sistemin ortaq mənbə qrupu
 VIP_SOURCE_CHAT_ID = int(
     os.environ.get("VIP_SOURCE_CHAT_ID", "0")
 )
 
-TARGET_CHAT_ID = int(
-    os.environ.get("TARGET_CHAT_ID", "0")
-)
-
+# VIP hədəf qrupu
 VIP_TARGET_CHAT_ID = int(
     os.environ.get("VIP_TARGET_CHAT_ID", "0")
 )
 
+# MOR SADIK hədəf kanalı
+MOR_TARGET_CHAT_ID = -1003232790791
+
 PORT = int(os.environ.get("PORT", "10000"))
 
-# ================= CLIENT =================
+
+# ================ CLIENT =================
 
 userbot = TelegramClient(
     StringSession(SESSION),
@@ -44,21 +49,35 @@ userbot = TelegramClient(
     API_HASH
 )
 
-bot = TelegramClient(
-    "bot",
+vip_bot = TelegramClient(
+    "vip_bot",
     API_ID,
     API_HASH
 )
 
-# ================= LINK =================
+mor_bot = TelegramClient(
+    "mor_bot",
+    API_ID,
+    API_HASH
+)
+
+
+# ================ LIVE LINK =================
+
+LIVE_PATTERN = (
+    r"https?://(?:www\.)?"
+    r"tiktok\.com/@[a-zA-Z0-9._]+/live/?"
+    r"(?:\?[^\s]*)?"
+)
+
 
 def get_live_url(message):
 
     text = message.raw_text or ""
 
-    # Mətn içində birbaşa LIVE linki
+    # Mətn içindəki link
     match = re.search(
-        r"https?://(?:www\.)?tiktok\.com/@[a-zA-Z0-9._]+/live/?(?:\?[^\s]*)?",
+        LIVE_PATTERN,
         text,
         re.I
     )
@@ -66,28 +85,31 @@ def get_live_url(message):
     if match:
         return match.group(0)
 
-    # Gizli mətn linkləri
+    # Gizli linklər
     if message.entities:
+
         for entity in message.entities:
 
             url = getattr(entity, "url", None)
 
             if url and re.fullmatch(
-                r"https?://(?:www\.)?tiktok\.com/@[a-zA-Z0-9._]+/live/?(?:\?[^\s]*)?",
+                LIVE_PATTERN,
                 url,
                 re.I
             ):
                 return url
 
-    # Düymədə olan linklər
+    # Düymədəki linklər
     if message.buttons:
+
         for row in message.buttons:
+
             for button in row:
 
                 url = getattr(button, "url", None)
 
                 if url and re.fullmatch(
-                    r"https?://(?:www\.)?tiktok\.com/@[a-zA-Z0-9._]+/live/?(?:\?[^\s]*)?",
+                    LIVE_PATTERN,
                     url,
                     re.I
                 ):
@@ -95,195 +117,244 @@ def get_live_url(message):
 
     return None
 
-# ================= FREE MESAJ FORMATI =================
 
-def format_message(text, live_url=None):
+# ================ MOR FORMAT =================
 
-    # BAG mesajlarını göndərmə
-    if re.search(r"\bBAG\s*:", text, re.I):
-        return None
+def format_mor_message(text):
 
+    # TikTok ID
     username = re.search(
-        r"(?:TT-ID|TikTok ID|Username|User ID)\s*[:>]\s*@?([a-zA-Z0-9._]+)",
+        r"(?:TT-ID|TikTok ID|Username|User ID)"
+        r"\s*[:>]\s*@?([^\s]+)",
         text,
         re.I
     )
 
-    if not username:
-        username = re.search(
-            r"tiktok\.com/@([a-zA-Z0-9._]+)",
-            text,
-            re.I
-        )
-
-    if not username:
-        username = re.search(
-            r"@([a-zA-Z0-9._]+)",
-            text
-        )
-
-    box = re.search(
-        r"(?:BOX|Sandıq|Treasure Box)\s*[:>]\s*(\d+\s*/\s*\d+)",
+    # BAG məlumatı
+    bag = re.search(
+        r"\bBAG\s*[:>]\s*(\d+\s*/\s*\d+)",
         text,
         re.I
     )
 
-    if not box:
-        box = re.search(r"\b\d+\s*/\s*\d+\b", text)
+    # Vaxt
+    time_data = re.search(
+        r"\bTIME\s*[:>]\s*([^\n\r]+)",
+        text,
+        re.I
+    )
 
+    # İzləyici
     viewers = re.search(
-        r"(?:👀|Viewers|İzləyici)\s*[:>]?\s*(\d+)",
-        text,
-        re.I
+        r"👀\s*(\d+)",
+        text
     )
 
+    # Ratio
     ratio = re.search(
-        r"(?:Ratio|Oran|Əmsal)\s*[:>]\s*([\d.,]+)",
+        r"Ratio\s*[:>]\s*([\d.,]+)",
         text,
         re.I
     )
 
-    time = re.search(
-        r"(?:TIME|Vaxt)\s*[:>]\s*([^\n\r]+)",
-        text,
-        re.I
-    )
-
-    live = re.search(
-        r"(?:☁️\s*)?Live\s*[:>]\s*([^\n\r]+)",
-        text,
-        re.I
-    )
-
+    # Bayraq
     flag = re.search(
         r"[\U0001F1E6-\U0001F1FF]{2}",
         text
     )
 
-    if not username or not box:
-        return None
+    # Rankings
+    region = re.search(
+        r"Rankings\s+([^\n\r•]+)",
+        text,
+        re.I
+    )
 
-    username = username.group(1)
+    if not username or not bag:
+        return None, None
 
-    box = re.sub(
+    username = username.group(1).strip()
+
+    bag = re.sub(
         r"\s+",
         "",
-        box.group(1) if box.lastindex else box.group(0)
+        bag.group(1)
     )
 
-    viewers = viewers.group(1) if viewers else "-"
-    ratio = ratio.group(1) if ratio else "-"
-    time = time.group(1).strip() if time else "-"
-    live = live.group(1).strip() if live else "-"
+    viewers = (
+        viewers.group(1)
+        if viewers else "-"
+    )
+
+    ratio = (
+        ratio.group(1)
+        if ratio else "-"
+    )
+
     flag = flag.group(0) if flag else ""
 
-    # Free üçün link yoxdursa avtomatik yarat
-    if not live_url:
-        live_url = f"https://tiktok.com/@{username}/live"
-
-    return (
-        f"• TT-ID > {username}\n"
-        f"•⏳TIME: {time}\n"
-        f"•🎁 BOX: {box} 👀 {viewers}\n"
-        f"•⚖️ Ratio: {ratio} xu 🔥 {flag}\n"
-        f"{live_url}\n"
-        f"•☁️Live: {live}"
+    region = (
+        region.group(1).strip()
+        if region else "-"
     )
 
-# ================= MESAJI GÖNDƏR =================
+    # Müddət və saatı ayır
+    duration = "-"
+    clock = "-"
 
-async def handle(event, target_id, vip=False):
+    if time_data:
+
+        time_parts = re.split(
+            r"\s*-\s*",
+            time_data.group(1),
+            maxsplit=1
+        )
+
+        duration = time_parts[0].strip()
+
+        if len(time_parts) > 1:
+            clock = time_parts[1].strip()
+
+    formatted = (
+        "🟪 MOR SADIK — YENİ CANLI\n\n"
+        f"👤 TikTok ID: {username}\n"
+        f"⏳ Müddət: {duration}\n"
+        f"🕒 Saat: {clock}\n"
+        f"🎁 Sandıq: {bag}\n"
+        f"👀 İzləyici: {viewers}\n"
+        f"⚖️ Əmsal: {ratio}\n"
+        f"🏅 Region: {flag} {region}\n\n"
+        "⚠️ TikTok axtarış düyməsinə basaraq "
+        "canlı yayımı tapın."
+    )
+
+    # ID-yə uyğun TikTok axtarış linki
+    search_url = (
+        "https://www.tiktok.com/search?q="
+        + quote(username, safe="")
+    )
+
+    return formatted, search_url
+
+
+# ================ VIP BOX =================
+
+async def send_vip(event):
 
     try:
 
         text = event.raw_text or ""
 
-        # BAG mesajlarını göndərmə
-        if re.search(r"\bBAG\s*:", text, re.I):
-            print("BAG mesajı keçildi")
+        # Yalnız BOX mesajları
+        if not re.search(
+            r"\bBOX\s*:",
+            text,
+            re.I
+        ):
             return
 
         live_url = get_live_url(event.message)
 
-        if vip:
+        # Link yoxdursa göndərmə
+        if not live_url:
 
-            # VIP yalnız BOX mesajlarını götürür
-            if not re.search(
-                r"\bBOX\s*:",
-                text,
-                re.I
-            ):
-                print("VIP: BOX deyil")
-                return
+            print("VIP: LIVE linki yoxdur")
 
-            # VIP yalnız orijinal linki olan mesajlar
-            if not live_url:
-                print("VIP: LIVE linki yoxdur")
-                return
+            return
 
-            # Link gizlidirsə və ya düymədədirsə əlavə et
-            if live_url not in text:
-                text += f"\n{live_url}"
+        # Gizli linkdirsə mətnə əlavə et
+        if live_url not in text:
 
-            # VIP mesajını olduğu kimi saxla
-            formatted = text
+            text += f"\n{live_url}"
 
-        else:
-
-            # FREE köhnə format sistemi
-            formatted = format_message(
-                text,
-                live_url
-            )
-
-            if not formatted:
-                print("Free: mesaj uyğun deyil")
-                return
-
-        await bot.send_message(
-            target_id,
-            formatted,
+        # Köhnə VIP formatını saxla
+        await vip_bot.send_message(
+            VIP_TARGET_CHAT_ID,
+            text,
+            parse_mode=None,
             link_preview=False
         )
 
-        if vip:
-            print("VIP mesajı göndərildi")
-        else:
-            print("Free mesajı göndərildi")
-
-        print("Target:", target_id)
+        print("VIP BOX göndərildi")
 
     except Exception as e:
 
-        print("Göndərmə xətası:", str(e))
+        print("VIP xətası:", e)
 
-# ================= FREE =================
 
-@userbot.on(
-    events.NewMessage(chats=EXTRA_SOURCE_CHAT_ID)
-)
-async def normal_handler(event):
+# ================ MOR SADIK BAG =================
 
-    await handle(
-        event,
-        TARGET_CHAT_ID,
-        vip=False
-    )
+async def send_mor(event):
 
-# ================= VIP =================
+    try:
+
+        text = event.raw_text or ""
+
+        # Yalnız BAG mesajları
+        if not re.search(
+            r"\bBAG\s*:",
+            text,
+            re.I
+        ):
+            return
+
+        formatted, search_url = (
+            format_mor_message(text)
+        )
+
+        if not formatted:
+
+            print("MOR: Mesaj uyğun deyil")
+
+            return
+
+        await mor_bot.send_message(
+            MOR_TARGET_CHAT_ID,
+            formatted,
+            parse_mode=None,
+            buttons=[
+                [
+                    Button.url(
+                        "🔎 TikTok-da axtar",
+                        search_url
+                    )
+                ]
+            ],
+            link_preview=False
+        )
+
+        print("MOR SADIK BAG göndərildi")
+
+    except Exception as e:
+
+        print("MOR xətası:", e)
+
+
+# ================ ORTAQ MƏNBƏ =================
 
 @userbot.on(
     events.NewMessage(chats=VIP_SOURCE_CHAT_ID)
 )
-async def vip_handler(event):
+async def source_handler(event):
 
-    await handle(
-        event,
-        VIP_TARGET_CHAT_ID,
-        vip=True
-    )
+    text = event.raw_text or ""
 
-# ================= RENDER HEALTH =================
+    # BAG varsa MOR SADIK kanalına
+    if re.search(r"\bBAG\s*:", text, re.I):
+
+        await send_mor(event)
+
+    # Əks halda BOX varsa VIP qrupuna
+    elif re.search(r"\bBOX\s*:", text, re.I):
+
+        await send_vip(event)
+
+    else:
+
+        print("Mesaj BOX və BAG deyil")
+
+
+# ================ RENDER HEALTH =================
 
 async def health_handler(reader, writer):
 
@@ -307,7 +378,9 @@ async def health_handler(reader, writer):
     finally:
 
         writer.close()
+
         await writer.wait_closed()
+
 
 async def health_server():
 
@@ -320,9 +393,11 @@ async def health_server():
     print("Health server aktivdir")
 
     async with server:
+
         await server.serve_forever()
 
-# ================= MONITOR =================
+
+# ================ MONITOR =================
 
 async def monitor():
 
@@ -336,11 +411,17 @@ async def monitor():
 
                 await userbot.connect()
 
-            if not bot.is_connected():
+            if not vip_bot.is_connected():
 
-                print("Bot yenidən qoşulur")
+                print("VIP bot yenidən qoşulur")
 
-                await bot.connect()
+                await vip_bot.connect()
+
+            if not mor_bot.is_connected():
+
+                print("MOR bot yenidən qoşulur")
+
+                await mor_bot.connect()
 
         except Exception as e:
 
@@ -348,20 +429,28 @@ async def monitor():
 
         await asyncio.sleep(30)
 
-# ================= START =================
+
+# ================ START =================
 
 async def main():
 
     await userbot.start()
 
-    await bot.start(bot_token=BOT_TOKEN)
+    await vip_bot.start(
+        bot_token=BOT_TOKEN
+    )
+
+    await mor_bot.start(
+        bot_token=NEW_BOT_TOKEN
+    )
 
     print("============================")
     print("Userbot aktivdir")
-    print("Bot aktivdir")
-    print("Free sistem aktivdir")
-    print("VIP sistem aktivdir")
-    print("VIP link filtri aktivdir")
+    print("VIP bot aktivdir")
+    print("MOR SADIK bot aktivdir")
+    print("BOX -> VIP qrupu")
+    print("BAG -> MOR SADIK kanalı")
+    print("Free sistemi silinib")
     print("============================")
 
     await asyncio.gather(
@@ -370,17 +459,22 @@ async def main():
         userbot.run_until_disconnected()
     )
 
-if __name__ == "__main__":
+
+async def runner():
 
     while True:
 
         try:
 
-            asyncio.run(main())
+            await main()
 
         except Exception as e:
 
             print("Sistem xətası:", e)
 
-            import time
-            time.sleep(10)
+        await asyncio.sleep(10)
+
+
+if __name__ == "__main__":
+
+    asyncio.run(runner())
