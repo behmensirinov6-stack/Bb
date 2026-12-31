@@ -2,7 +2,6 @@ import os
 import re
 import asyncio
 import urllib.request
-import urllib.error
 
 from telethon import TelegramClient, events
 from telethon.sessions import StringSession
@@ -34,37 +33,11 @@ userbot = TelegramClient(
 )
 
 
-# ================= TOKEN LİNKİNİ AÇIB REAL LİNK TAP =================
+# ================= KÖMƏKÇİLƏR =================
 
-def resolve_redirect(url: str, max_hops: int = 5) -> str | None:
-    """
-    Redirect zəncirini izləyib son URL-i qaytarır.
-    Yalnız http/https linklər üçün işləyir.
-    """
-    current = url
-    for _ in range(max_hops):
-        try:
-            req = urllib.request.Request(
-                current,
-                method="HEAD",
-                headers={"User-Agent": "Mozilla/5.0"}
-            )
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                final = resp.geturl()
-                if final == current:
-                    break
-                current = final
-        except urllib.error.HTTPError as e:
-            # 3xx redirect-də geturl() yenə işləyir
-            final = e.geturl() if hasattr(e, "geturl") else None
-            if final and final != current:
-                current = final
-                continue
-            break
-        except Exception as e:
-            print(f"Redirect xətası ({current[:60]}...): {e}", flush=True)
-            break
-    return current
+def extract(pattern, text, default="-"):
+    m = re.search(pattern, text, re.I | re.M)
+    return m.group(1).strip() if m else default
 
 
 def is_device_token_url(url: str) -> bool:
@@ -87,28 +60,23 @@ def is_real_tiktok(url: str) -> bool:
 
 
 def find_urls_in_message(msg) -> list[str]:
-    """Mesajdan bütün URL-ləri topla: düymələr, entity-lər, mətn."""
     urls = []
     text = msg.message or ""
 
-    # Düymələr
     for row in getattr(msg.reply_markup, "rows", []) or []:
         for button in getattr(row, "buttons", []) or []:
             u = getattr(button, "url", None)
             if u:
                 urls.append(u)
 
-    # Entity-lər
     for entity in msg.entities or []:
         u = getattr(entity, "url", None)
         if u:
             urls.append(u)
 
-    # Mətn
     for u in re.findall(r"https?://[^\s]+", text):
         urls.append(u)
 
-    # Təkrar sil
     seen = set()
     unique = []
     for u in urls:
@@ -118,43 +86,95 @@ def find_urls_in_message(msg) -> list[str]:
     return unique
 
 
+def fetch_html(url: str, timeout: int = 10) -> str | None:
+    try:
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (Linux; Android 10) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) "
+                    "Chrome/120.0 Mobile Safari/537.36"
+                ),
+                "Accept": "text/html,application/xhtml+xml",
+            }
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.read().decode("utf-8", errors="replace")
+    except Exception as e:
+        print(f"HTML fetch xətası: {e}", flush=True)
+        return None
+
+
+def extract_tiktok_from_html(html: str) -> str | None:
+    if not html:
+        return None
+
+    # 1. Birbaşa tiktok.com linkləri
+    for m in re.findall(r"https?://[^\s\"'<>]*tiktok\.com[^\s\"'<>]*", html):
+        return m
+
+    # 2. JavaScript redirect
+    for m in re.findall(
+        r"""(?:location(?:\.href)?|location\.replace|location\.assign)\s*[=(]\s*["']([^"']+)["']""",
+        html
+    ):
+        if "tiktok.com" in m.lower():
+            return m
+
+    # 3. meta refresh
+    for m in re.findall(
+        r'<meta[^>]+http-equiv=["\']?refresh["\']?[^>]+content=["\'][^"\']*url=([^"\';]+)',
+        html, re.I
+    ):
+        if "tiktok.com" in m.lower():
+            return m
+
+    return None
+
+
 def get_real_live_url(msg) -> str | None:
-    """
-    1. Birbaşa real TikTok linki varsa — qaytar
-    2. Yoxdursa, tokenli linki açıb redirect-dən real linki tap
-    """
+    text = msg.message or ""
     urls = find_urls_in_message(msg)
 
-    # Əvvəl birbaşa real TikTok linki axtar
+    # 1. Birbaşa real TikTok linki
     for u in urls:
         if is_real_tiktok(u):
             return u
 
-    # Yoxdursa, tokenli linkləri aç
+    # 2. Tokenli linki açıb HTML-dən çıxar
     for u in urls:
         if is_device_token_url(u):
             print(f"Token linki açılır: {u[:80]}...", flush=True)
-            final = resolve_redirect(u)
-            print(f"Redirect nəticəsi: {final}", flush=True)
-            if final and is_real_tiktok(final):
-                return final
+            html = fetch_html(u)
+            if html:
+                print(f"HTML uzunluq: {len(html)}", flush=True)
+                real = extract_tiktok_from_html(html)
+                if real:
+                    print(f"HTML-dən tapıldı: {real}", flush=True)
+                    return real
+                print("HTML-də tiktok.com linki yoxdur", flush=True)
+                print("HTML başlanğıc:", repr(html[:300]), flush=True)
+            break
+
+    # 3. Username-dən link qur (fallback)
+    sender = extract(r"gönderen\s*:\s*@?([^\s\n]+)", text, "")
+    if sender:
+        clean = sender.lstrip("@").strip()
+        if clean and clean != "-":
+            return f"https://www.tiktok.com/@{clean}/live"
 
     return None
 
 
 # ================= FORMAT =================
 
-def extract(pattern, text, default="-"):
-    m = re.search(pattern, text, re.I | re.M)
-    return m.group(1).strip() if m else default
-
-
 def format_message(text: str, live_url: str) -> str:
-    sender = extract(r"gönderen\s*:\s*([^\n]+)", text)
-    box    = extract(r"kutu\s*:\s*([^\s]+)", text)
+    sender  = extract(r"gönderen\s*:\s*([^\n]+)", text)
+    box     = extract(r"kutu\s*:\s*([^\s]+)", text)
     viewers = extract(r"izleyici\s*:\s*([^\s]+)", text)
-    ratio  = extract(r"oran\s*:\s*([\d.,]+)", text)
-    chance = extract(r"şans\s*:\s*([^\n]+)", text)
+    ratio   = extract(r"oran\s*:\s*([\d.,]+)", text)
+    chance  = extract(r"şans\s*:\s*([^\n]+)", text)
     country = extract(r"ülke\s*:\s*([^\n]+)", text)
 
     return (
@@ -177,12 +197,10 @@ async def handler(event):
         msg = event.message
         text = msg.message or ""
 
-        # BAG mesajlarını keç
         if re.search(r"\bBAG\s*:", text, re.I):
             print("BAG mesajı keçildi", flush=True)
             return
 
-        # Real TikTok live linkini tap (tokenli linki açaraq)
         live_url = await asyncio.to_thread(get_real_live_url, msg)
 
         if not live_url:
