@@ -46,11 +46,7 @@ async def handler(event):
             print("BAG mesajı keçildi", flush=True)
             return
 
-        # Yalnız BOX mesajları
-        if not re.search(r"\bBOX\s*:", text, re.I):
-            return
-
-        # Mesajı olduğu kimi (düymələrlə birlikdə) yönləndir
+        # Mesajı olduğu kimi (text + düymələr) hədəf qrupa göndər
         await userbot.send_message(
             TARGET_CHAT_ID,
             msg
@@ -84,7 +80,9 @@ async def health_handler(reader, writer):
 
 async def health_server():
     server = await asyncio.start_server(
-        health_handler, "0.0.0.0", PORT
+        health_handler,
+        "0.0.0.0",
+        PORT
     )
     print(f"Health server aktivdir: {PORT}", flush=True)
     async with server:
