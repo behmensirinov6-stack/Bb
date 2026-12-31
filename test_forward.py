@@ -1,7 +1,6 @@
 import os
 import re
 import asyncio
-import urllib.request
 
 from telethon import TelegramClient, events
 from telethon.sessions import StringSession
@@ -40,129 +39,35 @@ def extract(pattern, text, default="-"):
     return m.group(1).strip() if m else default
 
 
-def is_device_token_url(url: str) -> bool:
-    if not url:
-        return False
-    low = url.lower()
-    return (
-        "duckdns.org" in low
-        or "goto?token=" in low
-        or "katil?token=" in low
-        or "tiktok-user." in low
-    )
-
-
-def is_real_tiktok(url: str) -> bool:
-    if not url:
-        return False
-    low = url.lower()
-    return "tiktok.com" in low and not is_device_token_url(low)
-
-
-def find_urls_in_message(msg) -> list[str]:
-    urls = []
-    text = msg.message or ""
-
-    for row in getattr(msg.reply_markup, "rows", []) or []:
-        for button in getattr(row, "buttons", []) or []:
-            u = getattr(button, "url", None)
-            if u:
-                urls.append(u)
-
-    for entity in msg.entities or []:
-        u = getattr(entity, "url", None)
-        if u:
-            urls.append(u)
-
-    for u in re.findall(r"https?://[^\s]+", text):
-        urls.append(u)
-
-    seen = set()
-    unique = []
-    for u in urls:
-        if u not in seen:
-            seen.add(u)
-            unique.append(u)
-    return unique
-
-
-def fetch_html(url: str, timeout: int = 10) -> str | None:
-    try:
-        req = urllib.request.Request(
-            url,
-            headers={
-                "User-Agent": (
-                    "Mozilla/5.0 (Linux; Android 10) "
-                    "AppleWebKit/537.36 (KHTML, like Gecko) "
-                    "Chrome/120.0 Mobile Safari/537.36"
-                ),
-                "Accept": "text/html,application/xhtml+xml",
-            }
-        )
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.read().decode("utf-8", errors="replace")
-    except Exception as e:
-        print(f"HTML fetch xətası: {e}", flush=True)
+def build_tiktok_live(username: str) -> str | None:
+    """Username-dən real TikTok live linki qur."""
+    if not username:
         return None
-
-
-def extract_tiktok_from_html(html: str) -> str | None:
-    if not html:
+    clean = username.strip().lstrip("@").strip()
+    if not clean or clean == "-" or " " in clean:
         return None
-
-    # 1. Birbaşa tiktok.com linkləri
-    for m in re.findall(r"https?://[^\s\"'<>]*tiktok\.com[^\s\"'<>]*", html):
-        return m
-
-    # 2. JavaScript redirect
-    for m in re.findall(
-        r"""(?:location(?:\.href)?|location\.replace|location\.assign)\s*[=(]\s*["']([^"']+)["']""",
-        html
-    ):
-        if "tiktok.com" in m.lower():
-            return m
-
-    # 3. meta refresh
-    for m in re.findall(
-        r'<meta[^>]+http-equiv=["\']?refresh["\']?[^>]+content=["\'][^"\']*url=([^"\';]+)',
-        html, re.I
-    ):
-        if "tiktok.com" in m.lower():
-            return m
-
-    return None
+    return f"https://www.tiktok.com/@{clean}/live"
 
 
-def get_real_live_url(msg) -> str | None:
-    text = msg.message or ""
-    urls = find_urls_in_message(msg)
+def get_real_live_url(text: str) -> str | None:
+    """Mesaj mətnindən username tapıb real link qur."""
 
-    # 1. Birbaşa real TikTok linki
-    for u in urls:
-        if is_real_tiktok(u):
-            return u
-
-    # 2. Tokenli linki açıb HTML-dən çıxar
-    for u in urls:
-        if is_device_token_url(u):
-            print(f"Token linki açılır: {u[:80]}...", flush=True)
-            html = fetch_html(u)
-            if html:
-                print(f"HTML uzunluq: {len(html)}", flush=True)
-                real = extract_tiktok_from_html(html)
-                if real:
-                    print(f"HTML-dən tapıldı: {real}", flush=True)
-                    return real
-                print("HTML-də tiktok.com linki yoxdur", flush=True)
-                print("HTML başlanğıc:", repr(html[:300]), flush=True)
-            break
-
-    # 3. Username-dən link qur (fallback)
+    # 1. "gönderen: @username" formatı
     sender = extract(r"gönderen\s*:\s*@?([^\s\n]+)", text, "")
-    if sender:
-        clean = sender.lstrip("@").strip()
-        if clean and clean != "-":
-            return f"https://www.tiktok.com/@{clean}/live"
+    link = build_tiktok_live(sender)
+    if link:
+        return link
+
+    # 2. TT-ID > username
+    ttid = extract(r"TT-ID\s*[>:]\s*@?([^\s]+)", text, "")
+    link = build_tiktok_live(ttid)
+    if link:
+        return link
+
+    # 3. Mətndə birbaşa tiktok.com linki
+    for u in re.findall(r"https?://[^\s]*tiktok\.com[^\s]*", text, re.I):
+        if "duckdns" not in u.lower() and "goto?token" not in u.lower():
+            return u
 
     return None
 
@@ -197,14 +102,15 @@ async def handler(event):
         msg = event.message
         text = msg.message or ""
 
+        # BAG mesajlarını keç
         if re.search(r"\bBAG\s*:", text, re.I):
             print("BAG mesajı keçildi", flush=True)
             return
 
-        live_url = await asyncio.to_thread(get_real_live_url, msg)
+        live_url = get_real_live_url(text)
 
         if not live_url:
-            print("Real TikTok live linki tapılmadı", flush=True)
+            print("Username tapılmadı", flush=True)
             return
 
         formatted = format_message(text, live_url)
@@ -215,7 +121,7 @@ async def handler(event):
             link_preview=False
         )
 
-        print("Canlı yayım göndərildi →", TARGET_CHAT_ID, flush=True)
+        print("Canlı yayım göndərildi →", TARGET_CHAT_ID, "|", live_url, flush=True)
 
     except Exception as e:
         print("Yönləndirmə xətası:", repr(e), flush=True)
@@ -266,7 +172,7 @@ async def main():
         print("============================", flush=True)
         print("Userbot aktivdir", flush=True)
         print("BAG filtri aktivdir", flush=True)
-        print("Token link resolver aktivdir", flush=True)
+        print("TikTok link qurucu aktivdir", flush=True)
         print(f"Mənbə: {SOURCE_CHAT_ID}", flush=True)
         print(f"Hədəf: {TARGET_CHAT_ID}", flush=True)
         print("============================", flush=True)
